@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Detetive Bioacústico — Limpeza de Áudio em Campo</title>
+  <title>Detetive Bioacústico — Limpeza de Áudio Global</title>
   <style>
     :root {
       color-scheme: dark;
@@ -11,7 +11,6 @@
       --card: #0d1526;
       --border: rgba(56, 228, 182, 0.25);
       --accent: #38e4b6;
-      --warn: #fbbf24;
       --text: #f1f5f9;
       --dim: #94a3b8;
     }
@@ -45,6 +44,7 @@
     }
     button.primary { background: rgba(56, 228, 182, 0.28); border-color: var(--accent); }
     button.on { background: rgba(56, 228, 182, 0.32); border-color: var(--accent); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
     .opt-btn { text-align: left; padding: 10px 12px; background: #0a1120; }
     .opt-btn.correct { background: rgba(34, 197, 94, 0.22); border-color: #22c55e; }
     .opt-btn.wrong { background: rgba(239, 68, 68, 0.22); border-color: #ef4444; }
@@ -53,9 +53,9 @@
 <body>
   <div class="wrap">
     <header>
-      <h1>🔍 Detetive Bioacústico · Limpeza de Campo</h1>
+      <h1>🔍 Detetive Bioacústico · Global</h1>
       <div class="stats">
-        <span class="stat">Casos Resolvidos: <strong id="solvedVal">0</strong></span>
+        <span class="stat">Casos: <strong id="solvedVal">0</strong></span>
         <span class="stat">Clareza: <strong id="clarityVal">0%</strong></span>
         <a class="btn" href="./index.html" style="padding:5px 10px; font-size:12px;">← Hub</a>
       </div>
@@ -69,11 +69,12 @@
     <div class="panel">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
         <div>
-          <strong id="caseTitle">Caso #1: Interferência em Trilha</strong>
-          <div id="caseDesc" style="font-size:12.5px; color:var(--dim);">Ruído de motor/vento grave + chiado está escondendo o canto. Ajuste os filtros até atingir 75%+ de clareza!</div>
+          <strong id="caseTitle">Caso #1: Gravação Global Contaminada</strong>
+          <div id="caseDesc" style="font-size:12.5px; color:var(--dim);">Ruído de campo + voz está escondendo o canto real. Ajuste os filtros até isolar a ave!</div>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button class="primary" id="listenCaseBtn">▶ Ouvir Gravação Contaminada</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="primary" id="listenCaseBtn">▶ Ouvir Gravação</button>
+          <button id="stopCaseBtn">■ Parar</button>
           <button id="nextCaseBtn" style="display:none;">Próximo Caso →</button>
         </div>
       </div>
@@ -96,7 +97,7 @@
     </div>
 
     <div class="panel">
-      <div style="font-size:13px; color:var(--dim);" id="suspectStatus">Isole o áudio e identifique qual ave está cantando na gravação:</div>
+      <div style="font-size:13px; color:var(--dim);" id="suspectStatus">Carregando espécies globais...</div>
       <div class="options" id="suspectsGrid"></div>
     </div>
   </div>
@@ -116,6 +117,7 @@
     const suspectsGrid = document.getElementById('suspectsGrid');
     const suspectStatus = document.getElementById('suspectStatus');
     const nextCaseBtn = document.getElementById('nextCaseBtn');
+    const listenCaseBtn = document.getElementById('listenCaseBtn');
 
     let audioCtx = null;
     let hpFilter = null;
@@ -123,13 +125,26 @@
     let voiceNotch = null;
     let analyser = null;
     let freqData = null;
+    let currentAudioEl = null;
+    let currentMediaSrc = null;
+    let currentNoiseSrc = null;
 
     let voiceCutOn = false;
+    let allPool = [...G.BIRDS];
+    let usedIds = new Set();
     let targetBird = null;
     let solved = 0;
     let caseNum = 1;
     let caseSolved = false;
-    let noiseStopTimer = null;
+
+    function shuffle(arr) {
+      const c = [...arr];
+      for (let i = c.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [c[i], c[j]] = [c[j], c[i]];
+      }
+      return c;
+    }
 
     function ensureAudio() {
       if (!audioCtx) {
@@ -160,11 +175,29 @@
       if (audioCtx.state === 'suspended') audioCtx.resume();
     }
 
+    function stopAllAudio() {
+      if (currentAudioEl) {
+        try {
+          currentAudioEl.pause();
+          currentAudioEl.removeAttribute('src');
+          currentAudioEl.load();
+        } catch (_) {}
+        currentAudioEl = null;
+      }
+      if (currentMediaSrc) {
+        try { currentMediaSrc.disconnect(); } catch (_) {}
+        currentMediaSrc = null;
+      }
+      if (currentNoiseSrc) {
+        try { currentNoiseSrc.stop(); currentNoiseSrc.disconnect(); } catch (_) {}
+        currentNoiseSrc = null;
+      }
+    }
+
     function computeClarity() {
       if (!targetBird) return 0;
       const hp = Number(hpSlider.value);
       const lp = Number(lpSlider.value);
-      // Ideal window surrounds targetBird.minHz .. targetBird.maxHz while cutting low <800Hz rumble & >9.5kHz hiss
       const idealHp = Math.max(550, targetBird.minHz * 0.72);
       const idealLp = Math.min(9800, targetBird.maxHz * 1.15);
       const hpErr = Math.abs(hp - idealHp) / 1800;
@@ -176,31 +209,55 @@
       return raw;
     }
 
-    function playContaminatedClip() {
+    async function playContaminatedClip() {
+      if (!targetBird) return;
       ensureAudio();
-      // 1. Field noise bed (low engine rumble + high hiss + mid voice hum)
-      const dur = 2.8;
+      stopAllAudio();
+      listenCaseBtn.disabled = true;
+
+      // 1. Field noise bed routed through the user's filters
+      const dur = 6.0;
       const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * dur), audioCtx.sampleRate);
       const ch = buf.getChannelData(0);
       for (let i = 0; i < ch.length; i++) {
         const t = i / audioCtx.sampleRate;
-        const rumble = Math.sin(2 * Math.PI * 140 * t) * 0.22 + Math.sin(2 * Math.PI * 260 * t) * 0.14;
-        const voiceHum = Math.sin(2 * Math.PI * 1180 * t) * (Math.sin(t * 9) > 0 ? 0.12 : 0.02);
-        const hiss = (Math.random() * 2 - 1) * 0.14;
+        const rumble = Math.sin(2 * Math.PI * 135 * t) * 0.16 + Math.sin(2 * Math.PI * 245 * t) * 0.10;
+        const voiceHum = Math.sin(2 * Math.PI * 1180 * t) * (Math.sin(t * 8) > 0 ? 0.08 : 0.01);
+        const hiss = (Math.random() * 2 - 1) * 0.09;
         ch[i] = rumble + voiceHum + hiss;
       }
       const noiseSrc = audioCtx.createBufferSource();
       noiseSrc.buffer = buf;
+      noiseSrc.loop = true;
       noiseSrc.connect(hpFilter);
       noiseSrc.start();
+      currentNoiseSrc = noiseSrc;
 
-      // 2. Hidden bird song inside the noise!
-      G.playSynthBird(audioCtx, hpFilter, targetBird);
+      // 2. Real global bird recording routed through the SAME filters!
+      suspectStatus.textContent = 'Carregando gravação real do canto oculto...';
+      try {
+        const url = await G.resolveCommonsUrl(targetBird.commonsFile);
+        if (!url) throw new Error('fallback');
+        const el = new Audio();
+        el.crossOrigin = 'anonymous';
+        el.src = url;
+        currentAudioEl = el;
+        currentMediaSrc = audioCtx.createMediaElementSource(el);
+        currentMediaSrc.connect(hpFilter);
+        await el.play();
+        suspectStatus.textContent = 'Ajuste Corta-Vento, Corta-Chiado e Voz até isolar o canto real e marque a ave:';
+      } catch (_) {
+        G.playSynthBird(audioCtx, hpFilter, targetBird);
+        suspectStatus.textContent = 'Reproduzindo síntese com ruído de campo — ajuste os filtros e marque a ave:';
+      } finally {
+        listenCaseBtn.disabled = false;
+      }
     }
 
     function setupCase() {
       caseSolved = false;
       nextCaseBtn.style.display = 'none';
+      stopAllAudio();
       viz.clear();
       hpSlider.value = 80;
       lpSlider.value = 11500;
@@ -210,12 +267,20 @@
       voiceNotchBtn.classList.remove('on');
       if (voiceNotch) voiceNotch.gain.value = 0;
 
-      const pool = [...G.BIRDS].sort(() => Math.random() - 0.5);
-      targetBird = pool[0];
-      const suspects = pool.slice(0, 4).sort(() => Math.random() - 0.5);
+      let available = allPool.filter((b) => !usedIds.has(b.id));
+      if (available.length < 4) {
+        usedIds.clear();
+        available = [...allPool];
+      }
+      const shuffled = shuffle(available);
+      targetBird = shuffled[0];
+      usedIds.add(targetBird.id);
 
-      document.getElementById('caseTitle').textContent = `Caso #${caseNum}: Áudio de Campo Contaminado`;
-      suspectStatus.textContent = 'Isole o áudio com os filtros e identifique qual ave está cantando:';
+      const distractors = shuffle(allPool.filter((b) => b.id !== targetBird.id)).slice(0, 3);
+      const suspects = shuffle([targetBird, ...distractors]);
+
+      document.getElementById('caseTitle').textContent = `Caso #${caseNum}: Gravação Global Contaminada`;
+      suspectStatus.textContent = 'Clique em Ouvir Gravação, limpe os ruídos e identifique a ave:';
       computeClarity();
 
       suspectsGrid.innerHTML = suspects
@@ -241,9 +306,9 @@
           if (ok) {
             solved += 1;
             document.getElementById('solvedVal').textContent = String(solved);
-            suspectStatus.innerHTML = `<strong style="color:#4ade80;">✓ Caso resolvido!</strong> Você isolou <strong>${targetBird.name}</strong> (${targetBird.band}).`;
+            suspectStatus.innerHTML = `<strong style="color:#4ade80;">✓ Caso resolvido!</strong> Era <strong>${targetBird.name}</strong> (${targetBird.sci}).`;
           } else {
-            suspectStatus.innerHTML = `<strong style="color:#f87171;">✗ Ave incorreta.</strong> O canto oculto era de <strong>${targetBird.name}</strong> (${targetBird.band}).`;
+            suspectStatus.innerHTML = `<strong style="color:#f87171;">✗ Ave incorreta.</strong> O canto oculto era de <strong>${targetBird.name}</strong> (${targetBird.sci}).`;
           }
           nextCaseBtn.style.display = 'inline-block';
         });
@@ -269,12 +334,25 @@
       computeClarity();
     });
 
-    document.getElementById('listenCaseBtn').addEventListener('click', playContaminatedClip);
+    listenCaseBtn.addEventListener('click', playContaminatedClip);
+    document.getElementById('stopCaseBtn').addEventListener('click', stopAllAudio);
     nextCaseBtn.addEventListener('click', () => {
       caseNum += 1;
       setupCase();
       playContaminatedClip();
     });
+
+    async function init() {
+      const globalBirds = await G.fetchGlobalBirdPool(30);
+      const merged = [...globalBirds];
+      for (const b of G.BIRDS) {
+        if (!merged.some((x) => x.sci.toLowerCase() === b.sci.toLowerCase())) {
+          merged.push(b);
+        }
+      }
+      allPool = merged;
+      setupCase();
+    }
 
     function loop() {
       let domFreq = 0;
@@ -301,7 +379,7 @@
       requestAnimationFrame(loop);
     }
 
-    setupCase();
+    init();
     loop();
   </script>
 </body>
