@@ -162,7 +162,50 @@
     return { draw, clear: () => nodes.splice(0, nodes.length) };
   }
 
+  // Fetch global Xeno-canto (XC) real bird recordings from Wikimedia Commons (zero API key, CORS-friendly)
+  async function fetchGlobalBirdPool(limit = 30) {
+    try {
+      const offset = Math.floor(Math.random() * 60);
+      const url =
+        'https://commons.wikimedia.org/w/api.php?action=query&list=search&srnamespace=6' +
+        `&srsearch=${encodeURIComponent('XC filetype:audio')}` +
+        `&srlimit=${limit}&sroffset=${offset}&format=json&origin=*`;
+      const r = await fetch(url);
+      if (!r.ok) return [];
+      const d = await r.json();
+      const hits = (d && d.query && d.query.search) || [];
+      const seen = new Set();
+      const out = [];
+      for (const h of hits) {
+        if (!/\bXC\d{3,}\b/i.test(h.title)) continue;
+        if (/^File:(En|Nl|De|Fr|Es|Pt|It|Ru|LL-Q\d+)-|spoken|pronunciation/i.test(h.title)) continue;
+        const clean = h.title.replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '').replace(/_/g, ' ');
+        const noXc = clean.replace(/\bXC\d+\b/gi, '').replace(/\([^)]*\)/g, '').trim();
+        const parts = noXc.split(/\s*-\s*/).map((p) => p.trim()).filter(Boolean);
+        const sci = parts[0] || noXc;
+        const name = parts[1] || parts[0] || clean;
+        const key = sci.toLowerCase();
+        if (!name || seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: `xc_${out.length}_${Date.now().toString(36)}`,
+          name,
+          sci,
+          minHz: 1500,
+          maxHz: 7500,
+          band: 'Global · Xeno-canto CC',
+          commonsFile: h.title,
+          hint: 'Gravação real global do acervo Xeno-canto (Creative Commons).',
+        });
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
   G.BIRDS = BIRDS;
+  G.fetchGlobalBirdPool = fetchGlobalBirdPool;
   G.freqToColor = freqToColor;
   G.resolveCommonsUrl = resolveCommonsUrl;
   G.playSynthBird = playSynthBird;
