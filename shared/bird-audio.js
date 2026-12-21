@@ -9,7 +9,7 @@
     { id: 'canario', name: 'Canário-da-terra', sci: 'Sicalis flaveola', minHz: 2200, maxHz: 8200, band: '2.2–8.2 kHz', commonsFile: 'File:Sicalis_flaveola.ogg', hint: 'Frases curtas com vibrato e assobios descendentes.' },
     { id: 'joaodebarro', name: 'João-de-barro', sci: 'Furnarius rufus', minHz: 1500, maxHz: 10000, band: '1.5–10 kHz', commonsFile: 'File:Furnarius_rufus.ogg', hint: 'Dueto polifônico acelerado e estridente.' },
     { id: 'corruira', name: 'Corruíra', sci: 'Troglodytes musculus', minHz: 1580, maxHz: 7800, band: '1.6–7.8 kHz', commonsFile: 'File:Troglodytes_aedon_-_House_Wren_XC142580.ogg', hint: 'Cascata vibrante e rápida de notas variadas.' },
-    { id: 'queroquero', name: 'Quero-quero', sci: 'Vanellus chilensis', minHz: 1200, maxHz: 6200, band: '1.2–6.2 kHz', commonsFile: 'File:Vanellus_chilensis.ogg', hint: 'Chamado territorial seco ("té-téu").' },
+    { id: 'queroquero', name: 'Quero-quero', sci: 'Vanellus chilensis', minHz: 1200, maxHz: 6200, band: '1.2–6.2 kHz', commonsFile: 'File:Vanellus_Chilensis.ogg', hint: 'Chamado territorial seco ("té-téu").' },
     { id: 'tiziu', name: 'Tiziu', sci: 'Volatinia jacarina', minHz: 3500, maxHz: 9200, band: '3.5–9.2 kHz', commonsFile: 'File:Volatinia_jacarina.ogg', hint: 'Estalo metálico curtíssimo e ascendente.' },
     { id: 'coruja', name: 'Coruja-buraqueira', sci: 'Athene cunicularia', minHz: 600, maxHz: 2400, band: '0.6–2.4 kHz', commonsFile: 'File:Athene_cunicularia.ogg', hint: 'Piado grave e aveludado em duas sílabas.' },
     { id: 'gaviao', name: 'Gavião-carijó', sci: 'Rupornis magnirostris', minHz: 2000, maxHz: 5500, band: '2.0–5.5 kHz', commonsFile: 'File:Rupornis_magnirostris.ogg', hint: 'Assobio penetrante e descendente.' },
