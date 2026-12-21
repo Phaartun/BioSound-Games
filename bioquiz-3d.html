@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BioQuiz 3D — Quiz Bioacústico</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #050810;
+      --card: #0d1526;
+      --border: rgba(56, 228, 182, 0.25);
+      --accent: #38e4b6;
+      --text: #f1f5f9;
+      --dim: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 20px; }
+    .stats { display: flex; gap: 10px; font-family: ui-monospace, monospace; font-size: 12px; }
+    .stat { background: var(--card); border: 1px solid var(--border); padding: 5px 10px; border-radius: 999px; }
+    .stage {
+      position: relative;
+      background: #04070d;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      margin-bottom: 14px;
+    }
+    #viz3d { width: 100%; height: 240px; display: block; }
+    #spec2d {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      width: 170px;
+      height: 64px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: #04060a;
+    }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; align-items: center; }
+    button, a.btn {
+      background: rgba(56, 228, 182, 0.14);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button.primary { background: rgba(56, 228, 182, 0.28); border-color: var(--accent); }
+    .options {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .opt-btn {
+      text-align: left;
+      padding: 12px 14px;
+      background: var(--card);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 12px;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.12s;
+    }
+    .opt-btn:hover:not(:disabled) { border-color: var(--accent); }
+    .opt-btn.correct { background: rgba(34, 197, 94, 0.22); border-color: #22c55e; }
+    .opt-btn.wrong { background: rgba(239, 68, 68, 0.22); border-color: #ef4444; }
+    .opt-sci { font-size: 11px; color: var(--dim); font-style: italic; margin-top: 2px; }
+    .feedback {
+      min-height: 44px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 13.5px;
+      color: var(--dim);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>BioQuiz 3D · Adivinhe o Canto</h1>
+      </div>
+      <div class="stats">
+        <span class="stat">Pontos: <strong id="scoreVal">0</strong></span>
+        <span class="stat">Sequência: <strong id="streakVal">0</strong>🔥</span>
+        <span class="stat">Rodada: <strong id="roundVal">1</strong>/10</span>
+        <a class="btn" href="./index.html" style="padding:5px 10px; font-size:12px;">← Hub</a>
+      </div>
+    </header>
+
+    <div class="stage">
+      <canvas id="viz3d" width="760" height="240"></canvas>
+      <canvas id="spec2d" width="170" height="64"></canvas>
+    </div>
+
+    <div class="controls">
+      <button class="primary" id="playBtn">▶ Ouvir Canto Misterioso</button>
+      <button id="hintBtn">💡 Dica de Frequência</button>
+      <button id="nextBtn" style="display:none;">Próxima Ave →</button>
+    </div>
+
+    <div class="options" id="optionsGrid"></div>
+
+    <div class="feedback" id="feedbackBox">
+      <span>Toque em <strong>Ouvir Canto Misterioso</strong> e observe o espectro 3D para escolher a espécie!</span>
+    </div>
+  </div>
+
+  <script src="./shared/bird-audio.js"></script>
+  <script>
+    const G = window.BioGames;
+    const scoreEl = document.getElementById('scoreVal');
+    const streakEl = document.getElementById('streakVal');
+    const roundEl = document.getElementById('roundVal');
+    const optionsGrid = document.getElementById('optionsGrid');
+    const feedbackBox = document.getElementById('feedbackBox');
+    const playBtn = document.getElementById('playBtn');
+    const hintBtn = document.getElementById('hintBtn');
+    const nextBtn = document.getElementById('nextBtn');
+
+    const viz = G.createMiniVisualizer(document.getElementById('viz3d'), document.getElementById('spec2d'));
+
+    let audioCtx = null;
+    let analyser = null;
+    let currentAudioEl = null;
+    let currentSrc = null;
+    let freqData = null;
+
+    let score = 0;
+    let streak = 0;
+    let round = 1;
+    let targetBird = null;
+    let answered = false;
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 2048;
+        analyser.connect(audioCtx.destination);
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function stopCurrent() {
+      if (currentAudioEl) {
+        currentAudioEl.pause();
+        currentAudioEl.src = '';
+        currentAudioEl = null;
+      }
+      if (currentSrc) {
+        try { currentSrc.disconnect(); } catch (_) {}
+        currentSrc = null;
+      }
+    }
+
+    async function playTarget() {
+      if (!targetBird) return;
+      ensureAudio();
+      stopCurrent();
+      feedbackBox.textContent = 'Carregando gravação real do canto...';
+      try {
+        const url = await G.resolveCommonsUrl(targetBird.commonsFile);
+        if (!url) throw new Error('fallback');
+        const el = new Audio();
+        el.crossOrigin = 'anonymous';
+        el.src = url;
+        currentAudioEl = el;
+        currentSrc = audioCtx.createMediaElementSource(el);
+        currentSrc.connect(analyser);
+        await el.play();
+        feedbackBox.textContent = 'Ouvindo gravação real (CC) — observe o 3D e o espectrograma!';
+      } catch (_) {
+        G.playSynthBird(audioCtx, analyser, targetBird);
+        feedbackBox.textContent = 'Reproduzindo síntese bioacústica offline — escolha a espécie!';
+      }
+    }
+
+    function newRound() {
+      answered = false;
+      nextBtn.style.display = 'none';
+      viz.clear();
+      const pool = [...G.BIRDS].sort(() => Math.random() - 0.5);
+      targetBird = pool[0];
+      const choices = pool.slice(0, 4).sort(() => Math.random() - 0.5);
+
+      roundEl.textContent = String(round);
+      optionsGrid.innerHTML = choices
+        .map(
+          (b) => `
+          <button class="opt-btn" data-id="${b.id}">
+            <strong>${b.name}</strong>
+            <div class="opt-sci">${b.sci}</div>
+          </button>`
+        )
+        .join('');
+
+      optionsGrid.querySelectorAll('.opt-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (answered) return;
+          answered = true;
+          const chosen = btn.dataset.id;
+          const ok = chosen === targetBird.id;
+          optionsGrid.querySelectorAll('.opt-btn').forEach((b) => {
+            b.disabled = true;
+            if (b.dataset.id === targetBird.id) b.classList.add('correct');
+            else if (b === btn && !ok) b.classList.add('wrong');
+          });
+          if (ok) {
+            streak += 1;
+            score += 100 + streak * 20;
+            feedbackBox.innerHTML = `<strong style="color:#4ade80;">✓ Acertou!</strong> Era <strong>${targetBird.name}</strong> (${targetBird.band}). +${100 + streak * 20} pts!`;
+          } else {
+            streak = 0;
+            feedbackBox.innerHTML = `<strong style="color:#f87171;">✗ Quase!</strong> O canto era de <strong>${targetBird.name}</strong> (${targetBird.band}).`;
+          }
+          scoreEl.textContent = String(score);
+          streakEl.textContent = String(streak);
+          nextBtn.style.display = 'inline-block';
+        });
+      });
+    }
+
+    playBtn.addEventListener('click', playTarget);
+    hintBtn.addEventListener('click', () => {
+      if (!targetBird) return;
+      feedbackBox.innerHTML = `<strong>💡 Dica:</strong> Faixa típica <strong>${targetBird.band}</strong> · ${targetBird.hint}`;
+    });
+    nextBtn.addEventListener('click', () => {
+      round = round >= 10 ? 1 : round + 1;
+      if (round === 1) {
+        score = 0;
+        streak = 0;
+        scoreEl.textContent = '0';
+        streakEl.textContent = '0';
+      }
+      newRound();
+      playTarget();
+    });
+
+    function loop() {
+      let domFreq = 0;
+      let amp = 0;
+      if (analyser && freqData) {
+        analyser.getByteFrequencyData(freqData);
+        const nyq = audioCtx.sampleRate / 2;
+        const binHz = nyq / freqData.length;
+        let maxV = 0;
+        let maxI = 0;
+        let sum = 0;
+        for (let i = 2; i < freqData.length; i++) {
+          const v = freqData[i];
+          sum += v;
+          if (v > maxV) {
+            maxV = v;
+            maxI = i;
+          }
+        }
+        domFreq = maxI * binHz;
+        amp = Math.min(1, (maxV / 255) * 0.75 + (sum / (freqData.length * 255)) * 1.4);
+      }
+      viz.draw(freqData, audioCtx ? audioCtx.sampleRate : 48000, domFreq, amp);
+      requestAnimationFrame(loop);
+    }
+
+    newRound();
+    loop();
+  </script>
+</body>
+</html>
